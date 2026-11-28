@@ -202,12 +202,11 @@ extension AudioListener {
 
 extension AudioListener {
     /// Whether System Audio Recording is actually granted. macOS cannot be asked, so this
-    /// plays a signal far too quiet to hear (noise about 54 dB below full scale, 0.6 s) from
+    /// plays a very faint signal (noise about 66 dB below full scale, 0.6 s) from
     /// LectureJockey itself while tapping all system audio, and reports whether the tap heard
     /// it. It never changes the system volume or any device setting: it only plays through the
     /// normal output, and taps record an app's sound before the system volume applies, so it
-    /// works even with the Mac turned down or muted. Used only after live transcription hears
-    /// pure silence, to tell a muted video from a missing permission.
+    /// works even with the Mac turned down or muted. Used once, during setup.
     public static func isPermissionGranted() -> Bool {
         let desc = CATapDescription(stereoGlobalTapButExcludeProcesses: [])
         desc.uuid = UUID()
@@ -241,12 +240,12 @@ extension AudioListener {
         defer { AudioDeviceStop(device, proc) }
         guard QuietSignal.play(seconds: 0.6) else { return false }
         Thread.sleep(forTimeInterval: 0.3)
-        // The signal peaks near 0.002; anything above 0.0005 means the tap really hears audio.
-        return peak.value > 0.0005
+        // The signal peaks near 0.0005; anything above 0.0001 means the tap really hears audio.
+        return peak.value > 0.0001
     }
 }
 
-/// Noise about 54 dB below full scale (amplitude 0.002): inaudible at any listening level.
+/// Noise about 66 dB below full scale (amplitude 0.0005): at most a faint hiss.
 enum QuietSignal {
     static func play(seconds: Double) -> Bool {
         let engine = AVAudioEngine()
@@ -256,7 +255,7 @@ enum QuietSignal {
             for b in UnsafeMutableAudioBufferListPointer(buffers) {
                 guard let d = b.mData else { continue }
                 let p = d.assumingMemoryBound(to: Float.self)
-                for i in 0..<Int(frames) { p[i] = Float.random(in: -0.002...0.002) }
+                for i in 0..<Int(frames) { p[i] = Float.random(in: -0.0005...0.0005) }
             }
             return noErr
         }

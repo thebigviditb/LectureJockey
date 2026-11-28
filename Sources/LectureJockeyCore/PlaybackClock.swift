@@ -131,23 +131,12 @@ public final class LiveTranscriptAgent: @unchecked Sendable {
         }
     }
 
-    /// Only silence while a video plays: System Audio Recording was not granted. Ask again
-    /// (once per 10 minutes) and restart listening, which brings the prompt back.
+    /// Only silence while a video plays: the video is muted, or System Audio Recording is
+    /// off. Setup already confirmed the permission, so this only says so in the log.
     private func audioBlocked(_ t: LiveTranscriber) {
         queue.async { [self] in
-            guard transcriber === t, let c = current else { return }
-            // Silence can also be a muted video. A signal too quiet to hear tells them apart.
-            if AudioListener.isPermissionGranted() {
-                log("live transcript: hearing only silence, but audio access works (the video may be muted)")
-                return
-            }
-            guard Permissions.reask(Permissions.audioCapture) else {
-                log("live transcript: hearing only silence; System Audio Recording may be off (System Settings > Privacy & Security > Screen & System Audio Recording)")
-                return
-            }
-            log("live transcript: hearing only silence, asking for System Audio Recording again")
-            stop("restarting to ask for System Audio Recording")
-            start(key: c.key, title: c.title, duration: c.duration)
+            guard transcriber === t else { return }
+            log("live transcript: hearing only silence (the video may be muted; if not, check System Settings > Privacy & Security > Screen & System Audio Recording > LectureJockey)")
         }
     }
 
