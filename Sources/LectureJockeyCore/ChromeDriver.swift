@@ -167,7 +167,7 @@ public struct ChromeDriver: Sendable {
     }
 }
 
-enum AppleScript {
+public enum AppleScript {
     /// Runs `source`; `arguments` reach an `on run argv` handler as `item N of argv`.
     static func run(_ source: String, arguments: [String] = []) throws -> String {
         let p = Process()
@@ -204,4 +204,9 @@ public enum DriverError: Error, CustomStringConvertible {
             return "AppleScript failed: \(m)"
         }
     }
+}
+
+extension AppleScript {
+    /// For the CLI's permission check.
+    public static func runPublic(_ source: String) throws -> String { try run(source) }
 }

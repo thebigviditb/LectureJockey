@@ -117,7 +117,7 @@ public final class QuickTimeDriver: PlayerDriver, @unchecked Sendable {
     }
 
     /// Asking a closed QuickTime would launch it, so check first.
-    static var isRunning: Bool {
+    public static var isRunning: Bool {
         (try? AppleScript.run("application id \"\(bundleID)\" is running")) == "true"
     }
 }

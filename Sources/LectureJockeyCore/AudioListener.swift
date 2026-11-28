@@ -165,3 +165,39 @@ final class SampleRing: @unchecked Sendable {
         return Date().addingTimeInterval(toSeconds(host) - toSeconds(now))
     }
 }
+
+extension AudioListener {
+    /// Listens to all system audio for a moment and throws away what it hears: asks for the
+    /// System Audio Recording permission without needing any particular app to be playing.
+    /// Returns whether audio callbacks ran.
+    public static func probePermission(seconds: Double = 2) throws -> Bool {
+        let desc = CATapDescription(stereoGlobalTapButExcludeProcesses: [])
+        desc.uuid = UUID()
+        desc.muteBehavior = .unmuted
+        desc.isPrivate = true
+        var tap = AudioObjectID(0)
+        guard AudioHardwareCreateProcessTap(desc, &tap) == noErr else { throw TapError.coreAudio("create tap", -1) }
+        defer { AudioHardwareDestroyProcessTap(tap) }
+        let config: [String: Any] = [
+            kAudioAggregateDeviceNameKey: "LectureJockey permission check",
+            kAudioAggregateDeviceUIDKey: UUID().uuidString,
+            kAudioAggregateDeviceIsPrivateKey: true,
+            kAudioAggregateDeviceTapAutoStartKey: true,
+            kAudioAggregateDeviceTapListKey: [[kAudioSubTapUIDKey: desc.uuid.uuidString]],
+        ]
+        var device = AudioObjectID(0)
+        guard AudioHardwareCreateAggregateDevice(config as CFDictionary, &device) == noErr else { throw TapError.coreAudio("create device", -1) }
+        defer { AudioHardwareDestroyAggregateDevice(device) }
+        final class Count: @unchecked Sendable { var calls = 0 }
+        let count = Count()
+        var proc: AudioDeviceIOProcID?
+        guard AudioDeviceCreateIOProcIDWithBlock(&proc, device, nil, { _, _, _, _, _ in count.calls += 1 }) == noErr, let proc else {
+            throw TapError.coreAudio("create IO proc", -1)
+        }
+        defer { AudioDeviceDestroyIOProcID(device, proc) }
+        guard AudioDeviceStart(device, proc) == noErr else { throw TapError.coreAudio("start", -1) }
+        Thread.sleep(forTimeInterval: seconds)
+        AudioDeviceStop(device, proc)
+        return count.calls > 0
+    }
+}

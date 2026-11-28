@@ -246,6 +246,63 @@ case "login-item":
     @unknown default: print("login item: unknown")
     }
 
+case "permissions":
+    // Asks for every macOS permission LectureJockey uses, one after another, so they are
+    // all granted during setup instead of interrupting a video later. Run it inside the
+    // app so macOS asks on LectureJockey's behalf:
+    //   open -n -W --stdout /tmp/lj.txt --stderr /tmp/lj.txt ~/Applications/LectureJockey.app --args permissions
+    if !launchedAsApp { print("note: run this through the app (see SETUP.md), or macOS asks on behalf of your terminal instead") }
+    var allGood = true
+    func report(_ name: String, _ ok: Bool, _ detail: String) {
+        if !ok { allGood = false }
+        print("\(ok ? "ok  " : "FAIL") \(name): \(detail)")
+    }
+    func denied(_ error: Error) -> Bool { "\(error)".contains("-1743") || "\(error)".localizedCaseInsensitiveContains("not authorized") }
+
+    // 1. Wispr Flow's history (macOS may ask about reading another app's data).
+    do { _ = try WisprHistory(path: WisprHistory.defaultPath).latestTimestamp(); report("Wispr Flow history", true, "readable") }
+    catch { report("Wispr Flow history", false, "\(error)") }
+
+    // 2. Controlling Chrome.
+    if FileManager.default.fileExists(atPath: "/Applications/Google Chrome.app") {
+        do { _ = try ChromeTabs.frontURL(); report("Control Google Chrome", true, "allowed") }
+        catch { report("Control Google Chrome", false, denied(error) ? "not allowed: System Settings > Privacy & Security > Automation > LectureJockey > Google Chrome" : "\(error)") }
+    } else { print("skip Control Google Chrome: Chrome is not installed") }
+
+    // 3. Controlling QuickTime (opened briefly if it is not running, then quit again).
+    let quickTimeWasRunning = QuickTimeDriver.isRunning
+    do {
+        _ = try AppleScript.runPublic("tell application id \"\(QuickTimeDriver.bundleID)\" to count documents")
+        report("Control QuickTime Player", true, "allowed")
+    } catch { report("Control QuickTime Player", false, denied(error) ? "not allowed: System Settings > Privacy & Security > Automation > LectureJockey > QuickTime Player" : "\(error)") }
+    if !quickTimeWasRunning { _ = try? AppleScript.runPublic("tell application id \"\(QuickTimeDriver.bundleID)\" to quit") }
+
+    // 4. System Audio Recording (listens for two seconds, keeps nothing).
+    do {
+        let heard = try AudioListener.probePermission(seconds: 2)
+        report("System Audio Recording", heard, heard ? "allowed" : "no audio arrived: System Settings > Privacy & Security > Screen & System Audio Recording > LectureJockey")
+    } catch { report("System Audio Recording", false, "\(error)") }
+
+    // 5. Speech recognition, and the on-device speech model (downloaded now, not mid-lecture).
+    let clip = FileManager.default.temporaryDirectory.appendingPathComponent("lj-permission-check.aiff")
+    let say = Process()
+    say.executableURL = URL(fileURLWithPath: "/usr/bin/say")
+    say.arguments = ["-o", clip.path, "LectureJockey is ready."]
+    try? say.run(); say.waitUntilExit()
+    let speechDone = DispatchSemaphore(value: 0)
+    final class Box: @unchecked Sendable { var result: Result<Transcript, Error>? }
+    let box = Box()
+    Task.detached { do { box.result = .success(try await FileTranscriber.transcribe(path: clip.path)) } catch { box.result = .failure(error) }; speechDone.signal() }
+    speechDone.wait()
+    try? FileManager.default.removeItem(at: clip)
+    switch box.result {
+    case .success(let t): report("Speech recognition", !t.segments.isEmpty, t.segments.isEmpty ? "the recognizer returned nothing" : "works (heard: \"\(t.segments.map(\.text).joined(separator: " "))\")")
+    case .failure(let e): report("Speech recognition", false, "\(e)")
+    case nil: report("Speech recognition", false, "did not finish")
+    }
+    print(allGood ? "all permissions granted" : "some permissions are missing (see above)")
+    exit(allGood ? 0 : 1)
+
 case "log":
     // The background app's log.
     let lines = args.first.flatMap(Int.init) ?? 40

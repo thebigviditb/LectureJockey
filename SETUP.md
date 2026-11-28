@@ -7,6 +7,16 @@ Ground rules:
 - Do not read the contents of Wispr Flow's database. Step 1 only checks that it exists; it holds the user's private dictation history.
 - Ask before installing anything the user did not choose, and check free disk space before any download.
 
+## 0. Tell the user what to expect
+
+Before starting, tell the user (in your own words) that you will do almost everything, and that they will be asked to:
+
+1. pick the model (step 4), and paste an API key into a Terminal prompt if they choose their own Anthropic key;
+2. turn on one Chrome setting (step 3);
+3. click **Allow** on 3 to 5 macOS prompts, all at once near the end (step 5): controlling Chrome, controlling QuickTime Player, System Audio Recording, and possibly Speech Recognition and reading Wispr Flow's data.
+
+If Xcode's command line tools or Homebrew are missing, there is one more installer or password prompt for each. That is everything: after setup, nothing else asks for permission, including after updates.
+
 ## 1. Check the machine
 
 | Check | Command | Needed |
@@ -101,9 +111,19 @@ open ~/Applications/LectureJockey.app
 ~/Applications/LectureJockey.app/Contents/MacOS/lecturejockey log      # first lines: which model is on, Wispr Flow running
 ```
 
+Then ask for all the permissions at once, so none interrupts a video later. Tell the user a few prompts are about to appear and to click **Allow** on each. QuickTime Player opens for a moment and closes again.
+
+```sh
+open -n -W --stdout /tmp/lj-permissions.txt --stderr /tmp/lj-permissions.txt \
+  ~/Applications/LectureJockey.app --args permissions
+cat /tmp/lj-permissions.txt
+```
+
+It must run through `open` like this, so macOS asks on LectureJockey's behalf. Each line says `ok` or `FAIL` with where to fix it in System Settings. The last line is `all permissions granted` when everything is in place. If something was denied, the user turns it on at the place named, and you run the check again.
+
 The log's first line names the model, for example `model anthropic claude-haiku-5-5`. If it says `model off: ...`, fix what it names (usually the key or the AWS profile), then restart the app: `pkill -f LectureJockey.app; open ~/Applications/LectureJockey.app`.
 
-macOS asks for permissions the first time each is needed, naming LectureJockey. The user should click **Allow** for each; they are remembered across updates because every build is signed with the same local certificate:
+The permissions it asks for (remembered across updates, because every build is signed with the same local certificate):
 - **LectureJockey wants to control Google Chrome** (and **QuickTime Player**): to pause, seek and change speed.
 - **System Audio Recording**: only for videos embedded from other sites, and for transcribing videos without captions. It hears the browser's or player's own sound, never the microphone.
 - Possibly **Speech Recognition**, the first time a video is transcribed on the Mac.
