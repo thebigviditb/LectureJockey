@@ -277,27 +277,16 @@ case "permissions":
     } catch { report("Control QuickTime Player", false, denied(error) ? "not allowed: System Settings > Privacy & Security > Automation > LectureJockey > QuickTime Player" : "\(error)") }
     if !quickTimeWasRunning { _ = try? AppleScript.runPublic("tell application id \"\(QuickTimeDriver.bundleID)\" to quit") }
 
-    // 4 and 5 share a short spoken clip: played quietly for the audio check, then transcribed.
+    // System Audio Recording is not asked here: macOS offers no way to read it, so it is
+    // assumed allowed and macOS asks the first time LectureJockey uses it.
+
+    // 4. Speech recognition, and the on-device speech model (downloaded now, not mid-lecture).
+    // The test clip is transcribed from its file; it is never played.
     let clip = FileManager.default.temporaryDirectory.appendingPathComponent("lj-permission-check.aiff")
     let say = Process()
     say.executableURL = URL(fileURLWithPath: "/usr/bin/say")
     say.arguments = ["-o", clip.path, "LectureJockey is ready."]
     try? say.run(); say.waitUntilExit()
-
-    // 4. System Audio Recording: listen while the clip plays quietly, keep nothing.
-    do {
-        let heard = try AudioListener.probePermission(timeout: 60, makeSound: {
-            let play = Process()
-            play.executableURL = URL(fileURLWithPath: "/usr/bin/afplay")
-            play.arguments = ["-v", "0.2", clip.path]
-            try? play.run()
-        }, waiting: {
-            print("     waiting up to a minute for System Audio Recording: click Allow if macOS is asking")
-        })
-        report("System Audio Recording", heard, heard ? "allowed" : "not allowed: System Settings > Privacy & Security > Screen & System Audio Recording > System Audio Recording Only > LectureJockey")
-    } catch { report("System Audio Recording", false, "\(error)") }
-
-    // 5. Speech recognition, and the on-device speech model (downloaded now, not mid-lecture).
     let speechDone = DispatchSemaphore(value: 0)
     final class Box: @unchecked Sendable { var result: Result<Transcript, Error>? }
     let box = Box()
