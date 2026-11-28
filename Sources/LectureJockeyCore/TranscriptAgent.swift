@@ -18,14 +18,20 @@ public final class NowPlayingStream: @unchecked Sendable {
     public func start(onChange: @escaping @Sendable ([String: Any]) -> Void) {
         queue.async { [self] in
             self.onChange = onChange
+            guard process == nil else { return }
+            stopped = false
             launch()
         }
     }
 
+    /// Stops the stream; `start` can run it again.
     public func stop() {
         queue.sync {
             stopped = true
             process?.terminate()
+            process = nil
+            state = [:]
+            buffer = Data()
         }
     }
 
@@ -45,7 +51,11 @@ public final class NowPlayingStream: @unchecked Sendable {
         p.terminationHandler = { [weak self] _ in
             // The stream should run for as long as LectureJockey does; restart if it dies.
             guard let self else { return }
-            self.queue.asyncAfter(deadline: .now() + 2) { self.launch() }
+            self.queue.asyncAfter(deadline: .now() + 2) {
+                guard !self.stopped else { return }
+                self.process = nil
+                self.launch()
+            }
         }
         do { try p.run(); process = p } catch {}
     }

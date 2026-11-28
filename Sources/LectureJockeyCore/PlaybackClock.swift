@@ -130,6 +130,11 @@ public final class LiveTranscriptAgent: @unchecked Sendable {
         }
     }
 
+    /// Stops listening, e.g. when Wispr Flow quits.
+    public func stopAll(_ why: String) {
+        queue.async { [self] in stop(why) }
+    }
+
     /// On `queue`.
     private func stop(_ why: String) {
         guard let t = transcriber else { return }

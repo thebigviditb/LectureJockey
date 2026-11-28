@@ -2,7 +2,7 @@
 
 Voice control for whatever video you're watching on macOS. Say "speed up 2x" or "go back 30 seconds" to Wispr Flow while a video plays, and LectureJockey applies it to the player.
 
-**Setup:** give this repository's link to Claude Code (or another coding agent) and ask it to set LectureJockey up; it follows [SETUP.md](SETUP.md). You need a Mac on macOS 26 with Wispr Flow.
+**Setup:** give this repository's link to Claude Code (or another coding agent) and ask it to set LectureJockey up; it follows [SETUP.md](SETUP.md). You need a Mac on macOS 26 with Wispr Flow. It installs as a background app that starts at login and works while Wispr Flow is running.
 
 No browser extension and no LLM computer use. LectureJockey reads what Wispr Flow transcribed, decides whether it was a command, and calls the player directly.
 

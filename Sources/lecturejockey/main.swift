@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import LectureJockeyCore
+import ServiceManagement
 
 setvbuf(stdout, nil, _IOLBF, 0)
 
@@ -20,6 +21,9 @@ let usage = """
       lecturejockey transcript fetch    save the transcript of the YouTube video playing (or in front)
       lecturejockey transcript list     list saved transcripts
       lecturejockey transcript show KEY print a saved transcript with timestamps
+      lecturejockey transcript file PATH transcribe a local media file
+      lecturejockey log [LINES]         the background app's log
+      lecturejockey login-item on|off|status   start the app at login (run from the installed app)
     """
 
 /// "--dip-level 25" -> 0.25. Percent of the signal level, so 10 = 20 dB quieter.
@@ -46,11 +50,34 @@ func fail(_ s: String) -> Never {
     exit(1)
 }
 
-var args = Array(CommandLine.arguments.dropFirst())
+var args = Array(CommandLine.arguments.dropFirst()).filter { !$0.hasPrefix("-psn_") }
+
+// Launched as LectureJockey.app (at login, or from Finder) with no arguments: watch, and
+// write the log to ~/Library/Logs/LectureJockey/lecturejockey.log instead of a terminal.
+let launchedAsApp = Bundle.main.bundleURL.pathExtension == "app"
+let logFile = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/LectureJockey/lecturejockey.log")
+if launchedAsApp && args.isEmpty {
+    args = ["watch"]
+    if isatty(STDOUT_FILENO) == 0 {
+        try? FileManager.default.createDirectory(at: logFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // Keep one older log once this one passes 5 MB.
+        if let size = try? FileManager.default.attributesOfItem(atPath: logFile.path)[.size] as? Int, size > 5_000_000 {
+            let old = logFile.deletingPathExtension().appendingPathExtension("old.log")
+            try? FileManager.default.removeItem(at: old)
+            try? FileManager.default.moveItem(at: logFile, to: old)
+        }
+        freopen(logFile.path, "a", stdout)
+        freopen(logFile.path, "a", stderr)
+        setvbuf(stdout, nil, _IOLBF, 0)
+    }
+}
 guard let sub = args.first else { print(usage); exit(2) }
 args.removeFirst()
 let driver = ChromeDriver()
 let router = PlayerRouter(chrome: driver)
+/// Objects the watcher needs for as long as it runs. Swift may free a local right after
+/// its last use, which silently cancelled the SIGTERM handler and the mic monitor.
+var keepAlive: [AnyObject] = []
 
 switch sub {
 case "parse":
@@ -200,7 +227,39 @@ case "do":
         print("[\(t.driver.name)] \(c.summary) -> \(describe(try t.driver.apply(c)))")
     } catch { fail("\(error)") }
 
+case "login-item":
+    // Start LectureJockey.app at login (System Settings > General > Login Items).
+    guard launchedAsApp else { fail("run this from the installed app: ~/Applications/LectureJockey.app/Contents/MacOS/lecturejockey login-item on") }
+    let service = SMAppService.mainApp
+    do {
+        switch args.first {
+        case "on": try service.register(); print("LectureJockey will start at login")
+        case "off": try service.unregister(); print("LectureJockey will not start at login")
+        default: break
+        }
+    } catch { fail("\(error)") }
+    switch service.status {
+    case .enabled: print("login item: on")
+    case .requiresApproval: print("login item: waiting for approval in System Settings > General > Login Items")
+    case .notRegistered: print("login item: off")
+    case .notFound: print("login item: not found (is the app in ~/Applications?)")
+    @unknown default: print("login item: unknown")
+    }
+
+case "log":
+    // The background app's log.
+    let lines = args.first.flatMap(Int.init) ?? 40
+    guard let text = try? String(contentsOf: logFile, encoding: .utf8) else { fail("no log yet at \(logFile.path)") }
+    print(text.split(separator: "\n", omittingEmptySubsequences: false).suffix(lines + 1).joined(separator: "\n"))
+
 case "watch":
+    // One watcher at a time: two would carry out every command twice.
+    let lockPath = Settings.file.deletingLastPathComponent().appendingPathComponent("watch.lock").path
+    try? FileManager.default.createDirectory(atPath: (lockPath as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+    let lockFD = open(lockPath, O_CREAT | O_RDWR, 0o644)
+    guard lockFD >= 0, flock(lockFD, LOCK_EX | LOCK_NB) == 0 else {
+        fail("LectureJockey is already running (the app, or another terminal). Its log: lecturejockey log")
+    }
     let dryRun = args.contains("--dry-run")
     let noDuck = args.contains("--no-duck")
     do {
@@ -233,7 +292,6 @@ case "watch":
             source.resume()
             return source
         }
-        _ = signals
 
         // Claude (Haiku on Bedrock) handles phrasings no grammar rule covers. Without AWS credentials, grammar only.
         let interpreter: CommandInterpreter? = {
@@ -247,28 +305,54 @@ case "watch":
         let live = LiveTranscriptAgent(log: { log($0) })
         let liveOn = !args.contains("--no-live")
         let nowPlayingStream = router.nowPlaying.map { NowPlayingStream(executable: $0.executable) }
-        if !args.contains("--no-transcripts") {
+
+        // Background work (transcripts, live listening) runs only while Wispr Flow does:
+        // without Wispr there are no commands to serve.
+        let wisprID = "com.electron.wispr-flow"
+        let wisprRunning: @Sendable () -> Bool = { !NSRunningApplication.runningApplications(withBundleIdentifier: wisprID).isEmpty }
+        let transcriptsOn = !args.contains("--no-transcripts")
+        let startMedia: @Sendable () -> Void = {
+            guard transcriptsOn else { return }
             nowPlayingStream?.start { state in
                 transcripts.nowPlayingChanged(state)
                 if liveOn { live.nowPlayingChanged(state) }
             }
         }
+        let stopMedia: @Sendable () -> Void = {
+            nowPlayingStream?.stop()
+            live.stopAll("Wispr Flow quit")
+        }
+        if wisprRunning() { startMedia() }
 
         log("watching \(watcher.history.path)\(dryRun ? " (dry run)" : "")\(noDuck || dryRun ? "" : ", volume dip to \(Int(dipConfig.level * 100))% on built-in speakers (output now: \(AudioDevices.outputName()))"), model \(interpreter.map { $0.model } ?? "off"), Now Playing fallback \(router.nowPlaying == nil ? "off (brew install media-control)" : "on"), YouTube transcripts \(nowPlayingStream == nil || args.contains("--no-transcripts") ? "off" : "on"), live transcripts \(nowPlayingStream == nil || args.contains("--no-transcripts") || !liveOn ? "off" : "on")")
+        log("Wispr Flow is \(wisprRunning() ? "running" : "not running: waiting for it")")
         // QuickTime files are transcribed whole when QuickTime comes to the front.
         let files = FileTranscriptAgent(log: { log($0) })
-        let activation = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
-        ) { note in
-            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-            if app?.bundleIdentifier == QuickTimeDriver.bundleID { files.checkQuickTime() }
-        }
-        _ = activation
-        if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == QuickTimeDriver.bundleID { files.checkQuickTime() }
+        let center = NSWorkspace.shared.notificationCenter
+        let observers = [
+            center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { note in
+                let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                if app?.bundleIdentifier == QuickTimeDriver.bundleID, wisprRunning() { files.checkQuickTime() }
+            },
+            center.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { note in
+                let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                if app?.bundleIdentifier == wisprID { log("Wispr Flow started"); startMedia() }
+            },
+            center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { note in
+                let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                if app?.bundleIdentifier == wisprID { log("Wispr Flow quit: pausing until it starts again"); stopMedia() }
+            },
+        ]
+        _ = lockFD
+        if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == QuickTimeDriver.bundleID, wisprRunning() { files.checkQuickTime() }
 
         // Where each jump came from, for "go back to where I was".
         let history = PositionHistory()
 
+        keepAlive += signals as [AnyObject]
+        keepAlive += observers.map { $0 as AnyObject }
+        keepAlive.append(mic)
+        if let nowPlayingStream { keepAlive.append(nowPlayingStream) }
         watcher.run { d in
             let heard = "\"\(d.text.prefix(80))\" app=\(d.app) url=\(d.url)"
             func execute(_ requested: Command, on target: (driver: PlayerDriver, video: ChromeDriver.VideoState)?, via: String) throws {

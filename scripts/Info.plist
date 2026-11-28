@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>LectureJockey</string>
+	<key>CFBundleExecutable</key>
+	<string>lecturejockey</string>
+	<key>CFBundleIdentifier</key>
+	<string>io.github.thebigviditb.lecturejockey</string>
+	<key>CFBundleName</key>
+	<string>LectureJockey</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.1</string>
+	<key>CFBundleVersion</key>
+	<string>2</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>26.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>LectureJockey controls the video you are watching in Chrome or QuickTime Player when you dictate a command like "2x" or "go back 30 seconds".</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>LectureJockey listens to Chrome's or QuickTime's own sound, never the microphone, to lower it while you dictate and to transcribe videos that have no captions.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>LectureJockey transcribes videos on this Mac so you can jump to where a topic is discussed.</string>
+</dict>
+</plist>

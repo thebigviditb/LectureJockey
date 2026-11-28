@@ -89,30 +89,37 @@ printf 'LJ_BACKEND=ollama\nLJ_MODEL=qwen3:4b-instruct\n' > "$HOME/Library/Applic
 printf 'LJ_BACKEND=none\n' > "$HOME/Library/Application Support/LectureJockey/config"
 ```
 
-## 5. Start it
+## 5. Install the app and start it at login
 
-LectureJockey runs in a Terminal window that stays open; it prints what it does there. Ask the user to open Terminal and run:
+LectureJockey runs as a small background app (no window, no Dock icon) that starts at login and works while Wispr Flow is running.
 
 ```sh
-cd /path/to/LectureJockey && .build/release/lecturejockey watch
+scripts/make-signing-cert.sh    # once per Mac: a local signing certificate, so updates keep their permissions
+scripts/build-app.sh            # builds, signs and installs ~/Applications/LectureJockey.app
+open ~/Applications/LectureJockey.app
+~/Applications/LectureJockey.app/Contents/MacOS/lecturejockey login-item on
+~/Applications/LectureJockey.app/Contents/MacOS/lecturejockey log      # first lines: which model is on, Wispr Flow running
 ```
 
-The first line says which model is on, for example `model anthropic claude-haiku-5-5`. If it says `model off: ...`, fix what it names (usually the key or the AWS profile).
+The log's first line names the model, for example `model anthropic claude-haiku-5-5`. If it says `model off: ...`, fix what it names (usually the key or the AWS profile), then restart the app: `pkill -f LectureJockey.app; open ~/Applications/LectureJockey.app`.
 
-macOS asks for permissions the first time each is needed. The user should click **Allow** for each:
-- **Terminal wants to control Google Chrome** (and **QuickTime Player**): to pause, seek and change speed.
-- **Terminal would like to record this computer's audio** (System Audio Recording): only for videos embedded from other sites, and for transcribing videos without captions. It hears the browser's own sound, not the microphone.
+macOS asks for permissions the first time each is needed, naming LectureJockey. The user should click **Allow** for each; they are remembered across updates because every build is signed with the same local certificate:
+- **LectureJockey wants to control Google Chrome** (and **QuickTime Player**): to pause, seek and change speed.
+- **System Audio Recording**: only for videos embedded from other sites, and for transcribing videos without captions. It hears the browser's or player's own sound, never the microphone.
+- Possibly **Speech Recognition**, the first time a video is transcribed on the Mac.
 
-It does not start at login yet: the user starts it when they want it.
+To update later: `git pull && scripts/build-app.sh` (it quits the running app), then `open ~/Applications/LectureJockey.app`. To stop starting at login: `... lecturejockey login-item off`.
+
+For debugging, `.build/release/lecturejockey watch` runs it in a terminal instead (quit the app first; only one copy can run).
 
 ## 6. Check it works
 
-1. Play any YouTube video in Chrome. Within a few seconds the LectureJockey window shows `transcript: youtube:... N lines`.
-2. With Chrome in front, dictate **"2x"** with Wispr Flow. The video speeds up and the window logs `rate 2x (grammar)`.
-3. Dictate **"skip the intro"**. With a model configured, the window logs `(model ... ms, transcript)` and the video jumps.
+1. Play any YouTube video in Chrome. Within a few seconds the log shows `transcript: youtube:... N lines`.
+2. With Chrome in front, dictate **"2x"** with Wispr Flow. The video speeds up and the log shows `rate 2x (grammar)`.
+3. Dictate **"skip the intro"**. With a model configured, the log shows `(model ... ms, transcript)` and the video jumps.
 4. Dictate **"go back to where I was"**. It returns.
 
-If a step fails, the LectureJockey window says why. Common causes:
+If a step fails, the log says why (`~/Applications/LectureJockey.app/Contents/MacOS/lecturejockey log`). Common causes:
 
 | Log line | Fix |
 |---|---|
