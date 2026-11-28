@@ -122,11 +122,27 @@ public final class LiveTranscriptAgent: @unchecked Sendable {
                                       guard let self else { return }
                                       self.queue.async { self.add(heard) }
                                   },
-                                  onError: { [weak self] in self?.log("live transcript: \($0)") })
+                                  onError: { [weak self] in self?.log("live transcript: \($0)") },
+                                  onSilence: { [weak self] in self?.audioBlocked(t) })
             } catch {
                 log("live transcript: cannot start (\(error))")
                 queue.async { [self] in if transcriber === t { transcriber = nil; current = nil } }
             }
+        }
+    }
+
+    /// Only silence while a video plays: System Audio Recording was not granted. Ask again
+    /// (once per 10 minutes) and restart listening, which brings the prompt back.
+    private func audioBlocked(_ t: LiveTranscriber) {
+        queue.async { [self] in
+            guard transcriber === t, let c = current else { return }
+            guard Permissions.reask(Permissions.audioCapture) else {
+                log("live transcript: hearing only silence; System Audio Recording may be off (System Settings > Privacy & Security > Screen & System Audio Recording)")
+                return
+            }
+            log("live transcript: hearing only silence, asking for System Audio Recording again")
+            stop("restarting to ask for System Audio Recording")
+            start(key: c.key, title: c.title, duration: c.duration)
         }
     }
 

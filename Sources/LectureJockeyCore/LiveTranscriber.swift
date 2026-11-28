@@ -26,6 +26,11 @@ public final class LiveTranscriber: @unchecked Sendable {
     private var framesFed: Int64 = 0
     private var onHeard: (@Sendable (Heard) -> Void)?
     private var onError: (@Sendable (String) -> Void)?
+    private var onSilence: (@Sendable () -> Void)?
+    private var silentSeconds: Double = 0
+    /// Seconds of exact digital silence after which the tap is presumed blocked: macOS hands a
+    /// tap pure zeros when System Audio Recording is off, and real playback is never that quiet.
+    public static let deniedAfterSilence: Double = 20
 
     public init(bundlePrefix: String = ChromeDriver.bundleID, locale: Locale = Locale(identifier: "en-US")) {
         self.bundlePrefix = bundlePrefix
@@ -36,7 +41,8 @@ public final class LiveTranscriber: @unchecked Sendable {
     public var isRunning: Bool { queue.sync { analyzer != nil } }
 
     /// Starts listening and transcribing. Installs the speech model on first use.
-    public func start(onHeard: @escaping @Sendable (Heard) -> Void, onError: @escaping @Sendable (String) -> Void) async throws {
+    public func start(onHeard: @escaping @Sendable (Heard) -> Void, onError: @escaping @Sendable (String) -> Void,
+                      onSilence: (@Sendable () -> Void)? = nil) async throws {
         guard !isRunning else { return }
         let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [],
                                             attributeOptions: [.audioTimeRange])
@@ -81,6 +87,8 @@ public final class LiveTranscriber: @unchecked Sendable {
             self.resultsTask = results
             self.onHeard = onHeard
             self.onError = onError
+            self.onSilence = onSilence
+            self.silentSeconds = 0
             self.framesFed = 0
             let timer = DispatchSource.makeTimerSource(queue: queue)
             timer.schedule(deadline: .now() + 0.1, repeating: 0.1)
@@ -114,6 +122,13 @@ public final class LiveTranscriber: @unchecked Sendable {
         let samples = listener.drain()
         let channels = Int(inputFormat.channelCount)
         let frames = samples.count / channels
+        if frames > 0 {
+            if samples.allSatisfy({ $0 == 0 }) { silentSeconds += Double(frames) / inputFormat.sampleRate } else { silentSeconds = 0 }
+            if silentSeconds >= Self.deniedAfterSilence, let onSilence {
+                self.onSilence = nil   // once per run
+                onSilence()
+            }
+        }
         guard frames > 0, let input = AVAudioPCMBuffer(pcmFormat: inputFormat, frameCapacity: AVAudioFrameCount(frames)) else { return }
         input.frameLength = AVAudioFrameCount(frames)
         samples.withUnsafeBufferPointer { src in

@@ -13,7 +13,7 @@ Before starting, tell the user (in your own words) that you will do almost every
 
 1. pick the model (step 4), and paste an API key into a Terminal prompt if they choose their own Anthropic key;
 2. turn on one Chrome setting (step 3);
-3. near the end (step 5), allow a few macOS permissions that LectureJockey needs to do its job: controlling Chrome and QuickTime Player (to pause, seek and change speed), and possibly Speech Recognition. They come up together, once. One more, System Audio Recording, appears later the first time it is needed (lowering an embedded video while they talk, or transcribing a video without captions); allowing it is all it takes.
+3. near the end (step 5), allow the macOS permissions LectureJockey needs to work: controlling Chrome and QuickTime Player (to pause, seek and change speed), System Audio Recording (to lower the video while they talk and to transcribe videos without captions), and possibly Speech Recognition. They all come up together, once, and all of them are needed. If one is ever missed, LectureJockey simply asks again the next time it needs it.
 
 If Xcode's command line tools or Homebrew are missing, there is one more installer or password prompt for each. That is everything: after setup, nothing else asks for permission, including after updates.
 
@@ -111,7 +111,7 @@ open ~/Applications/LectureJockey.app
 ~/Applications/LectureJockey.app/Contents/MacOS/lecturejockey log      # first lines: which model is on, Wispr Flow running
 ```
 
-Then bring up all the permissions together, so none interrupts a video later. Let the user know a few macOS prompts are about to appear, that LectureJockey needs them to work, and that clicking **Allow** on each is all it takes. QuickTime Player opens for a moment and closes again.
+Then bring up all the permissions together, so none interrupts a video later. Let the user know a few macOS prompts are about to appear, that LectureJockey needs all of them to work, and that clicking **Allow** on each is all it takes. QuickTime Player opens for a moment and closes again.
 
 ```sh
 open -n -W --stdout /tmp/lj-permissions.txt --stderr /tmp/lj-permissions.txt \
@@ -119,13 +119,13 @@ open -n -W --stdout /tmp/lj-permissions.txt --stderr /tmp/lj-permissions.txt \
 cat /tmp/lj-permissions.txt
 ```
 
-It must run through `open` like this, so macOS asks on LectureJockey's behalf. Each line says `ok` or `FAIL` with where to fix it in System Settings, and the last line is `all permissions granted` when everything is in place. If something was declined, the user can switch it on at the place named, and you run the check again.
+It must run through `open` like this, so macOS asks on LectureJockey's behalf. Each line says `ok` or `FAIL` with where to fix it in System Settings, and the last line is `all permissions granted` when everything is in place. System Audio Recording shows `asked`: macOS does not let apps read that setting, so it is assumed allowed, and LectureJockey asks again on its own if it later hears only silence while a video plays. For anything marked `FAIL`, the user can switch it on at the place named, and you run the check again.
 
 The log's first line names the model, for example `model anthropic claude-haiku-5-5`. If it says `model off: ...`, fix what it names (usually the key or the AWS profile), then restart the app: `pkill -f LectureJockey.app; open ~/Applications/LectureJockey.app`.
 
-The permissions it asks for (remembered across updates, because every build is signed with the same local certificate):
+The permissions it asks for (remembered across updates, because every build is signed with the same local certificate; if one turns out to be missing later, LectureJockey asks for it again):
 - **LectureJockey wants to control Google Chrome** (and **QuickTime Player**): to pause, seek and change speed.
-- **System Audio Recording**, asked the first time it is needed rather than during setup: for lowering videos embedded from other sites while the user talks, and for transcribing videos without captions. It hears the browser's or player's own sound, never the microphone.
+- **System Audio Recording**: for lowering videos embedded from other sites while the user talks, and for transcribing videos without captions. It hears the browser's or player's own sound, never the microphone.
 - Possibly **Speech Recognition**, the first time a video is transcribed on the Mac.
 
 To update later: `git pull && scripts/build-app.sh` (it quits the running app), then `open ~/Applications/LectureJockey.app`. To stop starting at login: `... lecturejockey login-item off`.

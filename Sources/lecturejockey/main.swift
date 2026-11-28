@@ -277,8 +277,13 @@ case "permissions":
     } catch { report("Control QuickTime Player", false, denied(error) ? "not allowed: System Settings > Privacy & Security > Automation > LectureJockey > QuickTime Player" : "\(error)") }
     if !quickTimeWasRunning { _ = try? AppleScript.runPublic("tell application id \"\(QuickTimeDriver.bundleID)\" to quit") }
 
-    // System Audio Recording is not asked here: macOS offers no way to read it, so it is
-    // assumed allowed and macOS asks the first time LectureJockey uses it.
+    // System Audio Recording: macOS offers no way to read this setting, so this only brings up
+    // the prompt (silently) and the answer is assumed to be Allow. If live transcription later
+    // hears only silence, LectureJockey asks again.
+    do {
+        try AudioListener.requestPermission()
+        print("ok   System Audio Recording: asked")
+    } catch { report("System Audio Recording", false, "\(error)") }
 
     // 4. Speech recognition, and the on-device speech model (downloaded now, not mid-lecture).
     // The test clip is transcribed from its file; it is never played.

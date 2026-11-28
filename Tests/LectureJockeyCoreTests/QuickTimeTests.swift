@@ -42,3 +42,17 @@ struct QuickTimeTests {
         #expect(FileTranscriber.key(path: file.path).hasSuffix("talk.m4a|1234"))
     }
 }
+
+struct PermissionsTests {
+    @Test func recognizesAppleScriptsNotAuthorizedError() {
+        #expect(Permissions.isAppleEventsDenial("execution error: Not authorized to send Apple events to Google Chrome. (-1743)"))
+        #expect(Permissions.isAppleEventsDenial("Google Chrome got an error: -1743"))
+        #expect(!Permissions.isAppleEventsDenial("Executing JavaScript through AppleScript is turned off."))
+    }
+
+    @Test func neverClearsAnotherProgramsPermissions() {
+        // The test runner is not LectureJockey.app, so reask must do nothing here.
+        #expect(Bundle.main.bundleIdentifier != Permissions.appID)
+        #expect(!Permissions.reask(Permissions.audioCapture))
+    }
+}

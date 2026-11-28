@@ -165,3 +165,36 @@ final class SampleRing: @unchecked Sendable {
         return Date().addingTimeInterval(toSeconds(host) - toSeconds(now))
     }
 }
+
+extension AudioListener {
+    /// Starts listening to system audio for a moment, silently, so macOS shows its System
+    /// Audio Recording prompt during setup instead of during a video. macOS offers no way to
+    /// read the answer, so this only asks; the answer is assumed to be Allow.
+    public static func requestPermission(seconds: Double = 1.5) throws {
+        let desc = CATapDescription(stereoGlobalTapButExcludeProcesses: [])
+        desc.uuid = UUID()
+        desc.muteBehavior = .unmuted
+        desc.isPrivate = true
+        var tap = AudioObjectID(0)
+        guard AudioHardwareCreateProcessTap(desc, &tap) == noErr else { throw TapError.coreAudio("create tap", -1) }
+        defer { AudioHardwareDestroyProcessTap(tap) }
+        let config: [String: Any] = [
+            kAudioAggregateDeviceNameKey: "LectureJockey permission request",
+            kAudioAggregateDeviceUIDKey: UUID().uuidString,
+            kAudioAggregateDeviceIsPrivateKey: true,
+            kAudioAggregateDeviceTapAutoStartKey: true,
+            kAudioAggregateDeviceTapListKey: [[kAudioSubTapUIDKey: desc.uuid.uuidString]],
+        ]
+        var device = AudioObjectID(0)
+        guard AudioHardwareCreateAggregateDevice(config as CFDictionary, &device) == noErr else { throw TapError.coreAudio("create device", -1) }
+        defer { AudioHardwareDestroyAggregateDevice(device) }
+        var proc: AudioDeviceIOProcID?
+        guard AudioDeviceCreateIOProcIDWithBlock(&proc, device, nil, { _, _, _, _, _ in }) == noErr, let proc else {
+            throw TapError.coreAudio("create IO proc", -1)
+        }
+        defer { AudioDeviceDestroyIOProcID(device, proc) }
+        guard AudioDeviceStart(device, proc) == noErr else { throw TapError.coreAudio("start", -1) }
+        Thread.sleep(forTimeInterval: seconds)
+        AudioDeviceStop(device, proc)
+    }
+}

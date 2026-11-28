@@ -169,7 +169,18 @@ public struct ChromeDriver: Sendable {
 
 public enum AppleScript {
     /// Runs `source`; `arguments` reach an `on run argv` handler as `item N of argv`.
+    /// If macOS says LectureJockey may not control the app (permission declined at setup),
+    /// it clears that answer and tries once more, which brings the prompt back.
     static func run(_ source: String, arguments: [String] = []) throws -> String {
+        do {
+            return try runOnce(source, arguments: arguments)
+        } catch DriverError.appleScript(let message) where Permissions.isAppleEventsDenial(message) {
+            guard Permissions.reask(Permissions.appleEvents) else { throw DriverError.appleScript(message) }
+            return try runOnce(source, arguments: arguments)
+        }
+    }
+
+    private static func runOnce(_ source: String, arguments: [String]) throws -> String {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         p.arguments = ["-e", source] + arguments
