@@ -111,7 +111,7 @@ open ~/Applications/LectureJockey.app
 ~/Applications/LectureJockey.app/Contents/MacOS/lecturejockey log      # first lines: which model is on, Wispr Flow running
 ```
 
-Then ask for all the permissions at once, so none interrupts a video later. Tell the user a few prompts are about to appear and to click **Allow** on each. QuickTime Player opens for a moment and closes again.
+Then ask for all the permissions at once, so none interrupts a video later. Tell the user a few prompts are about to appear and to click **Allow** on each. QuickTime Player opens for a moment and closes again, and the Mac quietly says "LectureJockey is ready" (the audio check listens for it, then the speech check transcribes it).
 
 ```sh
 open -n -W --stdout /tmp/lj-permissions.txt --stderr /tmp/lj-permissions.txt \

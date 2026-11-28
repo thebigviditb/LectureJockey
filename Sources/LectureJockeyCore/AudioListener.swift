@@ -167,10 +167,12 @@ final class SampleRing: @unchecked Sendable {
 }
 
 extension AudioListener {
-    /// Listens to all system audio for a moment and throws away what it hears: asks for the
-    /// System Audio Recording permission without needing any particular app to be playing.
-    /// Returns whether audio callbacks ran.
-    public static func probePermission(seconds: Double = 2) throws -> Bool {
+    /// Asks for the System Audio Recording permission and checks it: listens to all system
+    /// audio while `makeSound` plays something, and looks for non-silent samples. Without the
+    /// permission macOS delivers silence (or nothing), and with nothing playing a tap delivers
+    /// nothing at all, which is why the check makes its own sound. While macOS's prompt waits
+    /// for a click, `makeSound` is called again every few seconds, up to `timeout`.
+    public static func probePermission(timeout: Double = 60, makeSound: () -> Void, waiting: (() -> Void)? = nil) throws -> Bool {
         let desc = CATapDescription(stereoGlobalTapButExcludeProcesses: [])
         desc.uuid = UUID()
         desc.muteBehavior = .unmuted
@@ -188,16 +190,30 @@ extension AudioListener {
         var device = AudioObjectID(0)
         guard AudioHardwareCreateAggregateDevice(config as CFDictionary, &device) == noErr else { throw TapError.coreAudio("create device", -1) }
         defer { AudioHardwareDestroyAggregateDevice(device) }
-        final class Count: @unchecked Sendable { var calls = 0 }
-        let count = Count()
+        final class Peak: @unchecked Sendable { var value: Float = 0 }
+        let peak = Peak()
         var proc: AudioDeviceIOProcID?
-        guard AudioDeviceCreateIOProcIDWithBlock(&proc, device, nil, { _, _, _, _, _ in count.calls += 1 }) == noErr, let proc else {
+        guard AudioDeviceCreateIOProcIDWithBlock(&proc, device, nil, { _, input, _, _, _ in
+            for b in UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input)) {
+                guard let d = b.mData else { continue }
+                let p = d.assumingMemoryBound(to: Float.self)
+                for i in 0..<Int(b.mDataByteSize) / 4 where abs(p[i]) > peak.value { peak.value = abs(p[i]) }
+            }
+        }) == noErr, let proc else {
             throw TapError.coreAudio("create IO proc", -1)
         }
         defer { AudioDeviceDestroyIOProcID(device, proc) }
         guard AudioDeviceStart(device, proc) == noErr else { throw TapError.coreAudio("start", -1) }
-        Thread.sleep(forTimeInterval: seconds)
-        AudioDeviceStop(device, proc)
-        return count.calls > 0
+        defer { AudioDeviceStop(device, proc) }
+        let started = Date()
+        var lastSound = Date.distantPast
+        var told = false
+        while Date().timeIntervalSince(started) < timeout {
+            if Date().timeIntervalSince(lastSound) > 4 { lastSound = Date(); makeSound() }
+            Thread.sleep(forTimeInterval: 0.25)
+            if peak.value > 0.001 { return true }
+            if !told, Date().timeIntervalSince(started) > 3 { told = true; waiting?() }
+        }
+        return false
     }
 }
