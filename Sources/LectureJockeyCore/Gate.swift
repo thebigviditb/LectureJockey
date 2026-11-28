@@ -10,7 +10,7 @@ import Foundation
 ///      lecture is normal).
 public enum Gate {
     public static let maxAge: TimeInterval = 15
-    public static let supportedApps: Set<String> = [ChromeDriver.bundleID]
+    public static let supportedApps: Set<String> = [ChromeDriver.bundleID, QuickTimeDriver.bundleID]
 
     public enum Decision: Equatable, Sendable {
         case run(Command)

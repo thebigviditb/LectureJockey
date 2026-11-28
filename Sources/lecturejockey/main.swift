@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import LectureJockeyCore
 
@@ -116,6 +117,31 @@ case "transcript":
         guard args.count > 1, let t = store.load(args[1]) else { fail("no transcript \(args.dropFirst().first ?? "")") }
         print("\(t.title) (\(t.source.rawValue), \(clock(t.duration)))")
         for s in t.segments { print("[\(clock(s.start))] \(s.text)") }
+    case "file":
+        // Transcribe a local media file whole, saving as it goes.
+        guard args.count > 1 else { fail("usage: transcript file PATH") }
+        let path = URL(fileURLWithPath: args[1]).standardizedFileURL.path
+        let done = DispatchSemaphore(value: 0)
+        let started = Date()
+        Task.detached {
+            do {
+                final class First: @unchecked Sendable { var shown = false }
+                let first = First()
+                let t = try await FileTranscriber.transcribe(path: path) { partial in
+                    try? store.save(partial)
+                    if !first.shown, let s = partial.segments.first {
+                        first.shown = true
+                        print(String(format: "first lines saved after %.1f s, covering 0:00-%@: ", Date().timeIntervalSince(started),
+                                     CommandInterpreter.clock(partial.covered.first?.last ?? 0)) + s.text.prefix(60))
+                    }
+                }
+                try store.save(t)
+                print(String(format: "%@: %d lines, %d words, %@ long, transcribed in %.1f s", t.key, t.segments.count, t.wordCount,
+                             CommandInterpreter.clock(t.duration), Date().timeIntervalSince(started)))
+            } catch { print("error: \(error)") }
+            done.signal()
+        }
+        done.wait()
     default:
         print(usage); exit(2)
     }
@@ -135,7 +161,7 @@ case "listen":
     stream.start { box.add($0) }
     let transcriber = LiveTranscriber()
     let done = DispatchSemaphore(value: 0)
-    Task {
+    Task.detached {
         do {
             let started = Date()
             try await transcriber.start(onHeard: { h in
@@ -229,6 +255,17 @@ case "watch":
         }
 
         log("watching \(watcher.history.path)\(dryRun ? " (dry run)" : "")\(noDuck || dryRun ? "" : ", volume dip to \(Int(dipConfig.level * 100))% on built-in speakers (output now: \(AudioDevices.outputName()))"), model \(interpreter.map { $0.model } ?? "off"), Now Playing fallback \(router.nowPlaying == nil ? "off (brew install media-control)" : "on"), YouTube transcripts \(nowPlayingStream == nil || args.contains("--no-transcripts") ? "off" : "on"), live transcripts \(nowPlayingStream == nil || args.contains("--no-transcripts") || !liveOn ? "off" : "on")")
+        // QuickTime files are transcribed whole when QuickTime comes to the front.
+        let files = FileTranscriptAgent(log: { log($0) })
+        let activation = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            if app?.bundleIdentifier == QuickTimeDriver.bundleID { files.checkQuickTime() }
+        }
+        _ = activation
+        if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == QuickTimeDriver.bundleID { files.checkQuickTime() }
+
         // Where each jump came from, for "go back to where I was".
         let history = PositionHistory()
 
@@ -263,17 +300,18 @@ case "watch":
                     log("\(label) (\(via))\(player) -> \(describe(after))  \(heard)")
                 }
             }
+            if d.app == QuickTimeDriver.bundleID { files.checkQuickTime() }
             do {
                 switch Gate.precheck(d) {
                 case .skip(let why):
                     // Only show the text for things that looked like commands; the rest is private dictation.
                     log(why == "not a command" ? "skip: not a command (\(d.app))" : "skip: \(why)  \(heard)")
                 case .run(let command):
-                    try execute(command, on: try router.resolve(), via: "grammar")
+                    try execute(command, on: try router.resolve(app: d.app), via: "grammar")
                 case .ask:
                     guard let interpreter else { log("skip: not a command (\(d.app))"); return }
                     // Only a dictation into Chrome while it has a video is sent to the model.
-                    guard let target = try router.resolve() else { log("skip: not a command, no video (\(d.app))"); return }
+                    guard let target = try router.resolve(app: d.app) else { log("skip: not a command, no video (\(d.app))"); return }
                     let context = CommandInterpreter.context(for: target, history: history, nowPlaying: router.nowPlaying)
                     let r = try interpreter.interpret(d.text, context: context)
                     let via = "model \(r.latencyMs) ms\(context.transcript == nil ? "" : ", transcript")"
@@ -287,7 +325,7 @@ case "watch":
                     for command in r.commands {
                         try execute(command, on: current, via: via)
                         // The next command checks against the state after this one.
-                        current = try router.resolve()
+                        current = try router.resolve(app: d.app)
                     }
                 }
             } catch {

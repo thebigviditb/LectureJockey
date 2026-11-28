@@ -95,7 +95,7 @@ The agent picks a driver for whichever app is playing.
 |---|---|---|---|---|
 | Chrome, Arc | AppleScript `execute javascript` on the playing `<video>` | yes | yes | yes |
 | Safari | AppleScript `do JavaScript` | yes | yes | yes |
-| QuickTime | AppleScript | yes | yes | yes |
+| QuickTime | AppleScript (built): position, speed (remembered while paused), play/pause, volume for the dip | yes | yes | yes |
 | IINA | mpv control socket | yes | yes | yes |
 | VLC | AppleScript | yes | yes | yes |
 | Video embedded from another domain (SproutVideo, Vimeo, Wistia) | macOS Now Playing via `media-control` (built) | no | yes | yes |
@@ -126,6 +126,7 @@ swift test
 Each video gets one transcript file in `~/Library/Application Support/LectureJockey/transcripts/`, in video time (seconds from the start): segments with start, end and text, plus the stretches of the video they cover.
 
 - **YouTube:** when a YouTube video starts playing, LectureJockey reads its transcript from YouTube's own "Show transcript" panel, once per video. It moves the panel off-screen before opening it, closes it after, and puts focus back, so nothing on the page changes (measured: player, side column, recommendations, scroll and focus identical before and after). The direct routes do not work: the JavaScript AppleScript runs cannot see the page's variables, caption downloads come back empty without a token only YouTube's player makes, and the `get_transcript` request answers `FAILED_PRECONDITION`. If YouTube's layout changes, the fetch fails instead of saving a wrong transcript.
+- **QuickTime files:** transcribed whole on this Mac when QuickTime comes to the front, saved as it goes: the first lines are ready in well under a second and a 40-second test video finished in 0.8 s, so skipping and topic jumps work from the start. Stored as `file:<path>|<size>`; `lecturejockey transcript file PATH` does it by hand.
 - **Everything else:** transcribed on this Mac while you watch. A listen-only Core Audio tap hears Chrome's own output (not the room, the mic or the volume dip), Apple's on-device speech recognizer (SpeechAnalyzer, macOS 26; 38x real time on a test clip) turns it into sentences, and Now Playing's position, speed and play/pause reports turn each sentence's time into video time. It runs only while Chrome plays a video with no YouTube transcript, and stops on pause. Rewatching replaces what was heard instead of duplicating it; skipped parts stay as gaps in `covered`. Stored as `nowplaying:<title>|<length>`. `lecturejockey listen 60` prints a minute of it; `watch --no-live` turns it off.
 
 ```sh

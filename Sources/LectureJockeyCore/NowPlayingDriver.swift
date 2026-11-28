@@ -159,10 +159,21 @@ public enum NowPlayingError: Error, CustomStringConvertible {
 public struct PlayerRouter: Sendable {
     public let chrome: ChromeDriver
     public let nowPlaying: NowPlayingDriver?
+    public let quickTime: QuickTimeDriver
 
-    public init(chrome: ChromeDriver = ChromeDriver(), nowPlaying: NowPlayingDriver? = NowPlayingDriver()) {
+    public init(chrome: ChromeDriver = ChromeDriver(), nowPlaying: NowPlayingDriver? = NowPlayingDriver(),
+                quickTime: QuickTimeDriver = QuickTimeDriver()) {
         self.chrome = chrome
         self.nowPlaying = nowPlaying.flatMap { $0.isInstalled ? $0 : nil }
+        self.quickTime = quickTime
+    }
+
+    /// The player for a dictation typed into `app`: QuickTime's front document, or Chrome's video.
+    public func resolve(app: String) throws -> (driver: PlayerDriver, video: ChromeDriver.VideoState)? {
+        if app == QuickTimeDriver.bundleID {
+            return try quickTime.state().map { (quickTime, $0) }
+        }
+        return try resolve()
     }
 
     public func resolve() throws -> (driver: PlayerDriver, video: ChromeDriver.VideoState)? {

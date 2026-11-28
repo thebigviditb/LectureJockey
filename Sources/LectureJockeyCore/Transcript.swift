@@ -20,6 +20,8 @@ public struct Transcript: Codable, Equatable, Sendable {
         case youtube
         /// Transcribed on this Mac while you watched.
         case live
+        /// A local file transcribed whole on this Mac (QuickTime).
+        case file
     }
 
     /// Stable per video: "youtube:<id>", later "embed:<url>" or "nowplaying:<title>|<duration>".

@@ -32,8 +32,12 @@ public struct CommandInterpreter: Sendable {
         if target.driver is ChromeDriver, let url = try? ChromeTabs.frontURL(), let id = YouTubeTranscript.videoID(from: url) {
             transcript = store.load(YouTubeTranscript.key(for: id))
         }
+        // A QuickTime file: its transcript, complete or still being written.
+        if let qt = target.driver as? QuickTimeDriver, let doc = try? qt.document(), !doc.path.isEmpty {
+            transcript = store.load(FileTranscriber.key(path: doc.path))
+        }
         // Otherwise what live transcription has heard so far, by Now Playing's name for the video.
-        if transcript == nil, let np = nowPlaying, let current = try? np.titleAndDuration() {
+        if transcript == nil, !(target.driver is QuickTimeDriver), let np = nowPlaying, let current = try? np.titleAndDuration() {
             transcript = store.load(Transcript.liveKey(title: current.title, duration: current.duration))
         }
         let v = target.video
