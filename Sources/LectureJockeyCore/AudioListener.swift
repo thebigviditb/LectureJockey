@@ -1,3 +1,4 @@
+import AVFoundation
 import CoreAudio
 import Foundation
 import os
@@ -196,5 +197,74 @@ extension AudioListener {
         guard AudioDeviceStart(device, proc) == noErr else { throw TapError.coreAudio("start", -1) }
         Thread.sleep(forTimeInterval: seconds)
         AudioDeviceStop(device, proc)
+    }
+}
+
+extension AudioListener {
+    /// Whether System Audio Recording is actually granted. macOS cannot be asked, so this
+    /// plays a signal far too quiet to hear (noise about 54 dB below full scale, 0.6 s) from
+    /// LectureJockey itself while tapping all system audio, and reports whether the tap heard
+    /// it. It never changes the system volume or any device setting: it only plays through the
+    /// normal output, and taps record an app's sound before the system volume applies, so it
+    /// works even with the Mac turned down or muted. Used only after live transcription hears
+    /// pure silence, to tell a muted video from a missing permission.
+    public static func isPermissionGranted() -> Bool {
+        let desc = CATapDescription(stereoGlobalTapButExcludeProcesses: [])
+        desc.uuid = UUID()
+        desc.muteBehavior = .unmuted
+        desc.isPrivate = true
+        var tap = AudioObjectID(0)
+        guard AudioHardwareCreateProcessTap(desc, &tap) == noErr else { return false }
+        defer { AudioHardwareDestroyProcessTap(tap) }
+        let config: [String: Any] = [
+            kAudioAggregateDeviceNameKey: "LectureJockey permission check",
+            kAudioAggregateDeviceUIDKey: UUID().uuidString,
+            kAudioAggregateDeviceIsPrivateKey: true,
+            kAudioAggregateDeviceTapAutoStartKey: true,
+            kAudioAggregateDeviceTapListKey: [[kAudioSubTapUIDKey: desc.uuid.uuidString]],
+        ]
+        var device = AudioObjectID(0)
+        guard AudioHardwareCreateAggregateDevice(config as CFDictionary, &device) == noErr else { return false }
+        defer { AudioHardwareDestroyAggregateDevice(device) }
+        final class Peak: @unchecked Sendable { var value: Float = 0 }
+        let peak = Peak()
+        var proc: AudioDeviceIOProcID?
+        guard AudioDeviceCreateIOProcIDWithBlock(&proc, device, nil, { _, input, _, _, _ in
+            for b in UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input)) {
+                guard let d = b.mData else { continue }
+                let p = d.assumingMemoryBound(to: Float.self)
+                for i in 0..<Int(b.mDataByteSize) / 4 where abs(p[i]) > peak.value { peak.value = abs(p[i]) }
+            }
+        }) == noErr, let proc else { return false }
+        defer { AudioDeviceDestroyIOProcID(device, proc) }
+        guard AudioDeviceStart(device, proc) == noErr else { return false }
+        defer { AudioDeviceStop(device, proc) }
+        guard QuietSignal.play(seconds: 0.6) else { return false }
+        Thread.sleep(forTimeInterval: 0.3)
+        // The signal peaks near 0.002; anything above 0.0005 means the tap really hears audio.
+        return peak.value > 0.0005
+    }
+}
+
+/// Noise about 54 dB below full scale (amplitude 0.002): inaudible at any listening level.
+enum QuietSignal {
+    static func play(seconds: Double) -> Bool {
+        let engine = AVAudioEngine()
+        let format = engine.outputNode.inputFormat(forBus: 0)
+        guard format.sampleRate > 0 else { return false }
+        let source = AVAudioSourceNode { _, _, frames, buffers -> OSStatus in
+            for b in UnsafeMutableAudioBufferListPointer(buffers) {
+                guard let d = b.mData else { continue }
+                let p = d.assumingMemoryBound(to: Float.self)
+                for i in 0..<Int(frames) { p[i] = Float.random(in: -0.002...0.002) }
+            }
+            return noErr
+        }
+        engine.attach(source)
+        engine.connect(source, to: engine.mainMixerNode, format: AVAudioFormat(standardFormatWithSampleRate: format.sampleRate, channels: 1))
+        do { try engine.start() } catch { return false }
+        Thread.sleep(forTimeInterval: seconds)
+        engine.stop()
+        return true
     }
 }

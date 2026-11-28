@@ -136,6 +136,11 @@ public final class LiveTranscriptAgent: @unchecked Sendable {
     private func audioBlocked(_ t: LiveTranscriber) {
         queue.async { [self] in
             guard transcriber === t, let c = current else { return }
+            // Silence can also be a muted video. A signal too quiet to hear tells them apart.
+            if AudioListener.isPermissionGranted() {
+                log("live transcript: hearing only silence, but audio access works (the video may be muted)")
+                return
+            }
             guard Permissions.reask(Permissions.audioCapture) else {
                 log("live transcript: hearing only silence; System Audio Recording may be off (System Settings > Privacy & Security > Screen & System Audio Recording)")
                 return

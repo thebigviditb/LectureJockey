@@ -23,6 +23,7 @@ let usage = """
       lecturejockey transcript show KEY print a saved transcript with timestamps
       lecturejockey transcript file PATH transcribe a local media file
       lecturejockey log [LINES]         the background app's log
+      lecturejockey audio-access        check System Audio Recording (inaudible test signal)
       lecturejockey login-item on|off|status   start the app at login (run from the installed app)
     """
 
@@ -305,6 +306,10 @@ case "permissions":
     }
     print(allGood ? "all permissions granted" : "some permissions are missing (see above)")
     exit(allGood ? 0 : 1)
+
+case "audio-access":
+    // Whether System Audio Recording works, checked with a signal too quiet to hear.
+    print(AudioListener.isPermissionGranted() ? "System Audio Recording works" : "System Audio Recording is not granted")
 
 case "log":
     // The background app's log.
