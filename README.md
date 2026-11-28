@@ -141,3 +141,7 @@ Each video gets one transcript file in `~/Library/Application Support/LectureJoc
 
 - Spoken jumps to a topic ("go back to where he talks about X"), using a timestamped transcript: page captions first, local Whisper as a fallback.
 - Learning features on the same transcript (summaries, quizzes), in the spirit of the earlier Polaris project.
+
+## Contributing
+
+Fork the repo, work on a branch, and open a pull request into `main`. Every pull request needs the owner's review before it can merge; `main` does not accept direct pushes from contributors.
